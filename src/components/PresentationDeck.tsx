@@ -7,12 +7,15 @@ import {
   Maximize2,
   Minimize2,
   Mic,
+  Smartphone,
   Terminal,
 } from 'lucide-react';
 import type { SlideDefinition } from '../types/slide';
+import { usePresenterRemote } from '../hooks/usePresenterRemote';
 import { CyberBackground } from './CyberBackground';
 import { OverviewModal } from './OverviewModal';
 import { PresenterModal } from './PresenterModal';
+import { RemoteControlModal } from './RemoteControlModal';
 
 interface PresentationDeckProps {
   slides: SlideDefinition[];
@@ -42,6 +45,8 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isOverviewOpen, setIsOverviewOpen] = useState(false);
   const [isPresenterOpen, setIsPresenterOpen] = useState(false);
+  const [isRemoteModalOpen, setIsRemoteModalOpen] = useState(false);
+  const [isBlackScreen, setIsBlackScreen] = useState(false);
 
   const totalSlides = slides.length;
   const currentSlide = slides[currentIndex];
@@ -82,6 +87,24 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
     }
   }, []);
 
+  const toggleBlackScreen = useCallback(() => {
+    setIsBlackScreen((prev) => !prev);
+  }, []);
+
+  const remote = usePresenterRemote({
+    currentIndex,
+    totalSlides,
+    slideTitle: currentSlide.title,
+    slideShortTitle: currentSlide.shortTitle,
+    isBlackScreen,
+    isFullscreen,
+    onNextSlide: nextSlide,
+    onPrevSlide: prevSlide,
+    onGoToSlide: goToSlide,
+    onToggleBlackScreen: toggleBlackScreen,
+    onRequestFullscreen: toggleFullscreen,
+  });
+
   useEffect(() => {
     const handleFullscreenChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
@@ -105,6 +128,14 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
       }
 
       if (e.key === 'Escape') {
+        if (isBlackScreen) {
+          setIsBlackScreen(false);
+          return;
+        }
+        if (isRemoteModalOpen) {
+          setIsRemoteModalOpen(false);
+          return;
+        }
         if (isOverviewOpen) {
           setIsOverviewOpen(false);
           return;
@@ -113,6 +144,18 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
           setIsPresenterOpen(false);
           return;
         }
+        return;
+      }
+
+      if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        setIsRemoteModalOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === 'b' || e.key === 'B') {
+        e.preventDefault();
+        toggleBlackScreen();
         return;
       }
 
@@ -163,6 +206,8 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    isBlackScreen,
+    isRemoteModalOpen,
     isOverviewOpen,
     isPresenterOpen,
     nextSlide,
@@ -170,6 +215,7 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
     goToSlide,
     totalSlides,
     toggleFullscreen,
+    toggleBlackScreen,
   ]);
 
   return (
@@ -307,6 +353,31 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
 
             <button
               type="button"
+              onClick={() => setIsRemoteModalOpen((prev) => !prev)}
+              title="Mobile Remote Control (R)"
+              className={`relative p-2 rounded-lg transition-colors cursor-pointer ${
+                isRemoteModalOpen
+                  ? 'text-[#00E5FF] bg-[#00E5FF]/15'
+                  : remote.session
+                  ? 'text-[#00E5FF] hover:bg-[#00E5FF]/10'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+              aria-label="Toggle mobile remote control"
+            >
+              <Smartphone className="w-4 h-4" />
+              {remote.session && (
+                <span
+                  className={`absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
+                    remote.onlineControllerIds.length > 0
+                      ? 'bg-[#22C55E] shadow-[0_0_6px_#22C55E]'
+                      : 'bg-[#00E5FF]'
+                  }`}
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={toggleFullscreen}
               title={isFullscreen ? 'Exit Fullscreen (Esc)' : 'Fullscreen (F)'}
               className="p-2 rounded-lg text-slate-300 hover:text-[#22C55E] hover:bg-[#22C55E]/10 transition-colors cursor-pointer"
@@ -338,6 +409,53 @@ export function PresentationDeck({ slides }: PresentationDeckProps) {
         onNext={nextSlide}
         onClose={() => setIsPresenterOpen(false)}
       />
+
+      <RemoteControlModal
+        isOpen={isRemoteModalOpen}
+        onClose={() => setIsRemoteModalOpen(false)}
+        isConfigured={remote.isConfigured}
+        session={remote.session}
+        connectionStatus={remote.connectionStatus}
+        controllers={remote.controllers}
+        onlineControllerIds={remote.onlineControllerIds}
+        isLoading={remote.isLoading}
+        error={remote.error}
+        onEnableRemote={remote.enableRemote}
+        onEndSession={remote.endSession}
+        onRevokeController={remote.revokeController}
+        onUpdateLimit={remote.updateControllerLimit}
+      />
+
+      {/* Controller Connection Toast */}
+      <AnimatePresence>
+        {remote.notification && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            transition={{ duration: 0.2 }}
+            className="fixed top-4 right-4 z-50 glass-panel px-3.5 py-2 rounded-xl border border-[#00E5FF]/35 text-xs font-mono-code text-[#F8FAFC] flex items-center gap-2 shadow-[0_12px_35px_rgba(0,0,0,0.75)]"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]" />
+            <span>{remote.notification}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Black Screen Overlay (press B or Esc or remote Black Screen to exit) */}
+      <AnimatePresence>
+        {isBlackScreen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            onClick={() => setIsBlackScreen(false)}
+            className="fixed inset-0 z-[60] bg-black cursor-none"
+            title="Black Screen Mode (Press B or Esc to return)"
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
